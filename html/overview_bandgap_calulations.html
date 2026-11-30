@@ -1,0 +1,169 @@
+<html>
+  <head>
+    <title>Report</title>
+    <meta charset="UTF-8" />
+    <script
+      id="MathJax-script"
+      async
+      src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+    ></script>
+    <style>
+      section h3 {
+        border-bottom: 2px solid #ddd;
+        padding-bottom: 5px;
+      }
+    body {
+      padding-bottom: 100px
+    }
+    </style>
+  </head>
+  <body>
+    <section>
+      <h1>Bandgap Characterisation of a Bicolor LED</h1>
+      <p>We followed an approach similar to the one described in the
+        <a href="https://lampz.tugraz.at/~hadley/semi/studentreports/ws25/bandgapGreenLED/Report.html">TU Graz student report on green LED bandgap characterisation</a>.</p>
+      <p>
+        The aim of this experiment is to determine the bandgap energies \(E_g\)
+        of the red and yellow emitters in a bicolor LED using different methods.
+        Several of these methods require current and voltage measurements. For this the
+        <a
+          href="http://lampz.tugraz.at/~hadley/semi/ch9/instruments/Keithley26xx/Keithley26xx.php"
+        >
+          KEITHLEY2636A
+        </a>
+        sourcemeter was used. First, the bandgap is determined by measuring the
+        emission spectrum of the diode with a handheld spectrometer 
+        <a
+          href="https://www.asmetec-shop.de/de/Spektrometer-MK-350-Leih.html"
+        >
+          UPRtek MK-350N
+        </a>. The second method for determining the bandgap energy is
+        through the temperature dependency of the diode. For this method, the
+        diode is supplied with fixed current values and the resulting forward
+        voltage is then measured at specified termperatures. The third and final
+        way is by measuring the breakdown voltage and doping concentration and
+        calculating the energy of the bandgap through a known relation (see <a href="https://lampz.tugraz.at/~hadley/semi/studentreports/ss22/s2/BreakdownVoltage/BreakdownVoltage.html">here</a>).
+      </p>
+      <p>
+        The following three section will summarize the results for each method
+        and link to other pages with more details on the measurement process if
+        necessary.
+      </p>
+    </section>
+
+    <section>
+      <h3>Bandgap Energy Measurement via Direct Emission Spectrum - NEEDS EDIT</h3>
+      <p>
+        This method is very straightforward. The handheld spectrometer allows
+        for direct measurement of the emitted light of the LED. The LED is
+        connected to a voltage source and an appropriate voltage is chosen. The
+        device is then pointed at the LED and the measured light spectum is
+        shown. This spectrum will ideally show one peak wavelength. This
+        wavelength is then displayed on the device. The measurement is listed
+        below.
+      </p>
+
+      <div style="text-align: center; margin-top: 2rem">
+        <div
+          style="
+            background: #f0f0f0;
+            padding: 5px 8px;
+            border-left: 3px solid #91a3b0;
+            display: inline-block;
+            font-size: 0.75rem;
+          "
+        >
+          \(\lambda_{\mathrm{peak}} = 570 \, \mathrm{nm}\)
+        </div>
+      </div>
+      <p>
+        Using this wavelength the bandgap energy can then be calculated. The
+        result can bee seen below.
+      </p>
+
+      <div style="text-align: center; margin-top: 2rem">
+        <div
+          style="
+            background: #f0f0f0;
+            padding: 5px 8px;
+            border-left: 3px solid #91a3b0;
+            display: inline-block;
+            font-size: 0.75rem;
+          "
+        >
+          \(E_g = \frac{hc}\lambda = 2,18 \, \mathrm{eV}\)
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>
+        Bandgap Energy Measurement via Temperature Dependence of Forward Voltage - NEEDS EDIT
+      </h3>
+      <p>
+        To find the bandgap energy, the Voltage-Temperature characteristic for 4 different 
+        currents is determined. It is important, that those currents are in the range, 
+        where the diode acts well according to the to diode equation. 
+        This means, that the natural logarithm of the voltage over the current should be a linear function. 
+        Due to environment factors, this is not true for all current ranges. 
+        For more details on the measurements and how the bandgap energy relates to the Voltage-Temperature diagram,
+         see <a href="subfiles/temperature.html"> here </a>.
+        
+        <br>
+        Determining the bandgap energy according to the methods, described on the separate page, 
+        the following result for the bandgap energy is found. 
+
+      <div style="text-align: center; margin-top: 2rem">
+        <div
+          style="
+            background: #f0f0f0;
+            padding: 5px 8px;
+            border-left: 3px solid #91a3b0;
+            display: inline-block;
+            font-size: 0.75rem;
+          "
+        >
+          <div>\(\eta E_g = 2,327\, \mathrm{eV}\)</div>
+        </div>
+      </div>
+      
+    </p>
+      <p>
+        Note that this value is one that has not factored in the non ideality factor. The non ideality factor was measured to be \(\eta = 1,86\). We see that this makes the result significantly worse, than without consideration of it. 
+
+      </p>
+      <h3>Bandgap Energy Measurement via Breakdown Voltage and Doping Concentration</h3>
+      <p>To calculate the bandgap energy, we first determined the breakdown voltage
+        <i>V</i><sub>B</sub> and doping concentration <i>N</i><sub>B</sub>.
+        The procedures are described in the <a href="white_diode_breakdown_report.html">breakdown report</a>
+        and the <a href="led_capacitance_report.html">capacitance report</a>.</p>
+      <math display="block" id="eq:breakdown">
+        <mo>|</mo><msub><mi>V</mi><mi>B</mi></msub><mo>|</mo><mo>=</mo>
+        <mn>5.2</mn><mo>&#215;</mo><msup><mn>10</mn><mn>13</mn></msup>
+        <msup>
+          <msub><mi>N</mi><mi>B</mi></msub>
+          <mrow><mo>&#8722;</mo><mfrac><mn>3</mn><mn>4</mn></mfrac></mrow>
+        </msup>
+        <msup><msub><mi>E</mi><mi>g</mi></msub><mfrac><mn>3</mn><mn>2</mn></mfrac></msup>
+      </math>
+      <table style="margin: 1em auto; text-align: center; border-spacing: 1em 0.35em">
+        <thead>
+          <tr>
+            <th scope="col">LED</th>
+            <th scope="col">Breakdown voltage (V)</th>
+            <th scope="col">Mean apparent <i>N</i><sub>B</sub> (cm<sup>&minus;3</sup>)</th>
+            <th scope="col">Estimated <i>E</i><sub>g</sub> (eV)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Red</th><td>&minus;30.7</td><td>8.33 &times; 10<sup>15</sup></td><td>0.642</td></tr>
+          <tr><th scope="row">Yellow</th><td>&minus;56.8</td><td>3.20 &times; 10<sup>15</sup></td><td>0.600</td></tr>
+        </tbody>
+      </table>
+      <p>Both estimates correspond to infrared wavelengths and are inconsistent with the
+        observed visible emission. Measuring capacitance at reverse biases just below
+        breakdown could give an <i>N</i><sub>B</sub> estimate at depletion depths closer
+        to those reached during breakdown.</p>
+    </section>
+  </body>
+</html>

@@ -10,9 +10,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent
 ELEMENTARY_CHARGE = 1.602176634e-19  # C
 VACUUM_PERMITTIVITY = 8.8541878188e-12  # F/m
-# Static GaP value used for both LEDs as an assumption until the materials are known.
-# https://www.ioffe.ru/SVA/NSM/Semicond/GaP/basic.html
-RELATIVE_PERMITTIVITY = 11.1
+# Red: NSM Archive static AlGaAs at x ≈ 0.41. Yellow: Baharuddin, Table 4-1 (AlGaInP, x = 0.31).
+RELATIVE_PERMITTIVITY = {"Red": 11.74, "Yellow": 11.63}
 JUNCTION_AREA_M2 = (370e-6)**2  # Assume a square junction with a 370 µm side.
 # Shared impedance-fit coefficients embedded in the six acquisition scripts.
 IMPEDANCE_FIT = (54.42976525907025, -108815.33315637018, 59351324.828417376)
@@ -51,7 +50,7 @@ def plot_color(plt, led_color, runs):
     cv_fig, cv_axis = plt.subplots(figsize=(9, 5.3), layout="constrained")
     capacitance_fig, capacitance_axis = plt.subplots(figsize=(9, 5.3), layout="constrained")
     doping_fig, doping_axis = plt.subplots(figsize=(9, 5.3), layout="constrained")
-    epsilon = VACUUM_PERMITTIVITY * RELATIVE_PERMITTIVITY
+    epsilon = VACUUM_PERMITTIVITY * RELATIVE_PERMITTIVITY[led_color]
     doping_rows = []
     colors = ["#0072B2", "#D55E00", "#009E73"]
 
