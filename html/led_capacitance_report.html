@@ -1,0 +1,526 @@
+<html>
+  <head>
+    <title>Impedance Fitting</title>
+    <meta charset="UTF-8" />
+    <script
+      id="MathJax-script"
+      async
+      src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+    ></script>
+  <style>
+    body {
+      padding-bottom: 100px
+    }
+    .report-plot { max-width: 760px; margin: 1.5em auto; }
+    .report-plot img { display: block; width: 100%; height: auto; }
+    .report-plot figcaption { text-align: center; }
+    table.data-table caption { font-weight: bold; padding: 0.5em; }
+    </style>
+  </head>
+  <body>
+    <h1>Capacity measurement through Impedance</h1>
+    <p>
+      We performed the experiment and analyzed the data using an approach similar
+      to the one described in the
+      <a href="https://lampz.tugraz.at/~hadley/semi/studentreports/ws25/bandgapGreenLED/subfiles/impedance.html">TU Graz student report on green LED impedance</a>.
+    </p>
+    <p>We measured the LED impedance with a function generator, an oscilloscope,
+      and a transimpedance amplifier. We used a resistor and a reference capacitor
+      to check and calibrate the setup before measuring the LED.</p>
+  
+    <figure class="fcode" style="text-align: center">
+      <textarea rows="10" cols="80" readonly aria-label="LED impedance acquisition script">
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+import matplotlib.pyplot as plt
+import pyvisa as visa
+import numpy as np
+from time import sleep
+import datetime
+import csv
+import math
+from scipy.optimize import curve_fit
+
+#for use of ELABFTW
+import os
+import elabapi_python
+import eLabFTW_config_api2_semilab as eLab
+
+experiment_title = "Impedance LED"
+
+rm = visa.ResourceManager()
+        
+rso = rm.open_resource('TCPIP::129.27.158.75::INSTR')
+
+Keithley_3390 = rm.open_resource('USB::0x05E6::0x3390::1421720::INSTR')
+
+# set up the function generator
+Keithley_3390.write('OUTPut OFF')         # disable output
+Keithley_3390.write('FUNCtion SINusoid') # Function types :{SINusoid | SQUare | RAMP | PULSe | NOISe | DC | USER }
+Keithley_3390.write('FREQuency 10 kHz')   # frequency {uHz | mHz | Hz | kHz | MHz}    1uHz &lt; f &lt; 50 MHz
+Keithley_3390.write('VOLTage:UNIT Vpp')  # {Vpp | Vrms | dBm}
+Keithley_3390.write('VOLTage 100 mV')       # mV or V
+Keithley_3390.write('VOLTage:OFFSet 400 mV')  # mV or V
+Keithley_3390.write('OUTPut ON')         # enable output
+
+rso.write('FORMat ASC,0')
+
+header1 = rso.query('CHANnel1:DATA:HEADer?')
+print('channel1: start time, stop time, number of points, measurements per point: '+header1)
+header1_list = header1.split(',')
+header1_numerical = [float(s.strip()) for s in header1_list if s.strip()]
+start_time=header1_numerical[0]
+stop_time=header1_numerical[1]
+points=int(header1_numerical[2])  # number of data points in the time series
+timeaxis = np.linspace(start_time,stop_time, num=points)
+
+sine = np.empty(points)
+cosine = np.empty(points)
+Z = []
+phi = []
+phi_fit = []
+C = []
+freq = []
+# test capacitor
+timebase = 2e-3  # TB from upper-left corner of the oscilloscope
+gain = 1E08 # V/A from the transimpedance amplifier
+f0 = 1/(12*timebase)
+nf = 30  # number of frequencies that are used
+
+for x in range(nf):
+
+    f = (x+2)/(12*timebase) + f0 # frequency
+    Keithley_3390.write('FREQuency '+str(f)+' Hz')
+    
+    for nr in range(points):
+        sine[nr]=math.sin(2*math.pi*f*timeaxis[nr])
+        cosine[nr]=math.cos(2*math.pi*f*timeaxis[nr])
+
+    sleep(2) # wait for the oscilloscope to settle
+    
+    data1 = rso.query('CHANnel1:DATA?')
+    string_list = data1.split(',')
+    numerical_list = [float(s.strip()) for s in string_list if s.strip()]
+    data1_np = np.array(numerical_list)
+
+    data2 = rso.query('CHANnel2:DATA?')
+    string_list = data2.split(',')
+    numerical_list = [float(s.strip()) for s in string_list if s.strip()]
+    data2_np = np.array(numerical_list)
+
+    in_phase1 = sine*data1_np
+    out_phase1 = cosine*data1_np
+    as1 = 2*np.trapz(in_phase1,timeaxis)/(stop_time-start_time)  #integrate sine * V1
+    ac1 = 2*np.trapz(out_phase1,timeaxis)/(stop_time-start_time)  #integrate cosine * V1
+    amp1 = math.sqrt(as1*as1 + ac1*ac1)
+    phase1 = math.atan2(ac1,as1)
+
+    in_phase2 = sine*data2_np
+    out_phase2 = cosine*data2_np
+    as2 = 2*np.trapz(in_phase2,timeaxis)/(stop_time-start_time)  #integrate sine * V2
+    ac2 = 2*np.trapz(out_phase2,timeaxis)/(stop_time-start_time)  #integrate cosine * V2
+    amp2 = math.sqrt(as2*as2 + ac2*ac2)
+    phase2 = math.atan2(ac2,as2)
+    
+    Zi = amp1*gain/amp2
+    Z.append(Zi)
+    phi.append((phase1 - phase2)*180/math.pi)
+    freq.append(f)
+    C.append(1/(2*math.pi*f*Zi))  # only relevant when measuring a capacitor
+
+rso.close()   
+rm.close()
+
+# fit the impedance measurements to a parabola
+def fit_Z(x, a,b,c,d):
+    return (a*x*x + b*x + c)#/x
+
+# fit the phase measurements to a parabola
+def fit_phase(x, a,b,c):
+    return a*x*x + b*x + c
+
+freqaxis = np.linspace(f0,nf/(timebase*12), num=300)
+
+# Karin modifier for resistance
+# popt, pcov = curve_fit(fit_Z, freq, Z)
+ini_params4fit = [0,np.mean(Z),0,0]
+popt, pcov = curve_fit(fit_Z, freq, Z, p0= ini_params4fit)
+print('# fit for gain = '+str(gain))
+print('# Z fit')
+print('az = '+str(popt[0])+'  bz = '+str(popt[1])+'  cz = '+str(popt[2]))
+Z_fit = (popt[0]*freqaxis*freqaxis + popt[1]*freqaxis + popt[2])#/freqaxis
+
+print('Impedance correction coefficients')
+print('az = '+str(popt[0]))
+print('bz = '+str(popt[1]))
+print('cz = '+str(popt[2]))
+
+popt, pcov = curve_fit(fit_phase, freq, phi)
+print('#phase fit')
+print('ap = '+str(popt[0])+'  bp = '+str(popt[1])+'  cp = '+str(popt[2]))
+phi_fit = popt[0]*freqaxis*freqaxis + popt[1]*freqaxis + popt[2]
+print('Phase correction coefficients')
+print('ap = '+str(popt[0]))
+print('bp = '+str(popt[1]))
+print('cp = '+str(popt[2]))
+
+""" ******* For saving the data ******** """
+
+# Create unique filenames for saving the data
+time_for_name = datetime.datetime.now().strftime("%Y_%m_%d_%H%M%S")
+filename_csv = experiment_title + time_for_name +'.csv'
+filename_pdf = experiment_title + time_for_name +'.pdf'
+
+#initializing a CSV file, to which the measurement data will be written - if this script is used to measure anothcharacteristic than the U/I curve, this has to be changed
+# Header for csv
+with open(filename_csv, 'a') as csvfile:
+        writer = csv.writer(csvfile, delimiter=';',  lineterminator='\n')
+        writer.writerow(["frequency,","Z", "phase"])
+        
+for nr in range(nf):
+    with open(filename_csv, 'a') as csvfile:
+        writer = csv.writer(csvfile, delimiter=';',  lineterminator='\n')
+        writer.writerow([freq[nr],Z[nr], phi[nr]])
+        
+""" ******* For plotting the data ******** """
+
+fig, ax1 = plt.subplots()
+
+color = 'tab:red'
+ax1.set_xlabel('frequency')
+ax1.set_ylabel('Z', color=color)
+ax1.plot(freq, Z, color=color)
+ax1.plot(freqaxis, Z_fit, color=color, linestyle='dashed')
+ax1.tick_params(axis='y', labelcolor=color)
+#ax1.set_yscale('log')
+
+ax2 = ax1.twinx()  # instantiate a second Axes that shares the same x-axis
+color = 'tab:blue'
+ax2.set_ylabel('phase', color=color)
+ax2.plot(freq, phi, color=color)
+ax2.plot(freqaxis, phi_fit, color=color, linestyle='dashed')
+ax2.tick_params(axis='y', labelcolor=color)
+
+fig.tight_layout()  # otherwise the right y-label is slightly clipped
+#plt.show()
+plt.savefig(filename_pdf)
+
+plt.figure()
+plt.plot(freq, C, label='LED-C(f)')
+plt.hlines(np.mean(C), freq[0], freq[-1],color='r', linestyles='--', label=f'Mean LED-C(f) = {np.mean(C):.4e}')
+plt.legend()
+plt.savefig(experiment_title+'.png')
+plt.show()
+
+# Connect to eLab 
+
+elab_manager = eLab.Helper_elabftw()
+experiment_ID = elab_manager.set_experiment(experiment_title)
+print(experiment_ID)
+
+# Upload files to eLab
+filename_scr = __file__
+elab_manager.upload_file(experiment_ID, filename_csv)
+elab_manager.upload_file(experiment_ID, filename_pdf)
+elab_manager.upload_file(experiment_ID, filename_scr)
+    
+</textarea>
+    </figure>
+    <figure class="report-plot" id="fig:impedance">
+  <a href="../Impedance-LED%20-%202ce1e731/led_impedance_143629.svg"><img src="../Impedance-LED%20-%202ce1e731/led_impedance_143629.svg" alt="Figure 1. Measured LED impedance magnitude and phase versus frequency." loading="lazy" /></a>
+  <figcaption>Figure 1. Measured LED impedance magnitude and phase versus frequency.
+    The dashed phase curve shows the quadratic fit used in the capacitance analysis.</figcaption>
+</figure>
+    <figure class="fcode" style="text-align: center">
+      <figcaption>C&ndash;V acquisition script for both LEDs</figcaption>
+      <textarea rows="10" cols="80" readonly aria-label="C-V acquisition script for both LEDs">
+
+import matplotlib.pyplot as plt
+import pyvisa as visa
+import numpy as np
+from time import sleep
+import datetime
+import csv
+import math
+
+#for use of ELABFTW
+import os
+import elabapi_python
+import eLabFTW_config_api2_semilab as eLab
+
+rm = visa.ResourceManager()
+        
+rso = rm.open_resource('TCPIP::129.27.158.75::INSTR')
+
+rso.write('FORMat ASC,0')
+
+
+gain = 1E8 # V/A
+timebase = 2E-3
+f = 16*5/(12*timebase) # measurement frequency 
+print(f"Frequency: {f}")
+Keithley_3390 = rm.open_resource('USB::0x05E6::0x3390::1421720::INSTR')
+
+# set up the function generator
+Keithley_3390.write('OUTPut OFF')         # disable output
+Keithley_3390.write('FUNCtion SINusoid') # Function types :{SINusoid | SQUare | RAMP | PULSe | NOISe | DC | USER }
+Keithley_3390.write('VOLTage:UNIT Vpp')  # {Vpp | Vrms | dBm}
+Keithley_3390.write('VOLTage 100 mV')       # mV or V
+Keithley_3390.write('FREQuency '+str(f)+' Hz') 
+Keithley_3390.write('OUTPut ON')         # enable output
+sleep(3) # wait for the waveform generator to settle
+
+
+header1 = rso.query('CHANnel1:DATA:HEADer?')
+print('channel1: start time, stop time, number of points, measurements per point: '+header1)
+header1_list = header1.split(',')
+header1_numerical = [float(s.strip()) for s in header1_list if s.strip()]
+start_time=header1_numerical[0]
+stop_time=header1_numerical[1]
+points=int(header1_numerical[2])
+timeaxis = np.linspace(start_time,stop_time, num=points)
+
+sine = np.empty(points)
+cosine = np.empty(points)
+
+C = []
+
+# fit for gain = 1E4
+# impedance 1MOhms
+#Phase fit
+ap = 6.31139424698016e-07
+bp = 0.006292706156340964
+cp = -87.39258432282763
+#Z f# Z = az*f*f + bz*f +cz
+# phase = ap*f*f + bp*f +cpit
+az = 54.42976525907025
+bz = -108815.33315637018
+cz = 59351324.828417376
+
+    
+VR = np.linspace(-4.9,0.5, num=20) # the reverse bias voltages
+
+for nr in range(points):
+    sine[nr]=math.sin(2*math.pi*f*timeaxis[nr])
+    cosine[nr]=math.cos(2*math.pi*f*timeaxis[nr])
+
+for x in VR:
+    Keithley_3390.write('VOLTage:OFFSet '+str(x)+' V')  # mV or V
+
+    sleep(3) # wait for the oscilloscope to settle
+    
+    data1 = rso.query('CHANnel1:DATA?')
+    string_list = data1.split(',')
+    numerical_list = [float(s.strip()) for s in string_list if s.strip()]
+    data1_np = np.array(numerical_list)
+
+    data2 = rso.query('CHANnel2:DATA?')
+    string_list = data2.split(',')
+    numerical_list = [float(s.strip()) for s in string_list if s.strip()]
+    data2_np = np.array(numerical_list)
+
+    in_phase1 = sine*data1_np
+    out_phase1 = cosine*data1_np
+    as1 = 2*np.trapz(in_phase1,timeaxis)/(stop_time-start_time)
+    ac1 = 2*np.trapz(out_phase1,timeaxis)/(stop_time-start_time)
+    amp1 = math.sqrt(as1*as1 + ac1*ac1)
+    phase1 = math.atan2(ac1,as1)
+
+    in_phase2 = sine*data2_np
+    out_phase2 = cosine*data2_np
+    as2 = 2*np.trapz(in_phase2,timeaxis)/(stop_time-start_time)
+    ac2 = 2*np.trapz(out_phase2,timeaxis)/(stop_time-start_time)
+    amp2 = math.sqrt(as2*as2 + ac2*ac2)
+    phase2 = math.atan2(ac2,as2)
+    
+    A = cz/(az*f*f + bz*f + cz)
+    PA = (ap*f*f + bp*f + cp)
+    Zi = amp1*gain*A/amp2
+    C.append(1/(2*math.pi*f*Zi))
+    
+Keithley_3390.write('OUTPut OFF') 
+Keithley_3390.close() 
+rso.close()   
+rm.close()
+
+""" ******* For saving the data ******** """
+
+#some suggestions for improvement of the data saving
+    #the file name should identify the file uniquely
+    #therefore specifying for example the voltage range, and the
+    #type of characteristic (U/I, U/R, etc...) is suggested
+
+# Create unique filenames for saving the data
+time_for_name = datetime.datetime.now().strftime("%Y_%m_%d_%H%M%S")
+filename_csv = 'cv_LED_' + time_for_name +'.csv'
+filename_pdf = 'cv_LED_' + time_for_name +'.pdf'
+
+#initializing a CSV file, to which the measurement data will be written - if this script is used to measure another characteristic than the U/I curve, this has to be changed
+# Header for csv
+with open(filename_csv, 'a') as csvfile:
+        writer = csv.writer(csvfile, delimiter=';',  lineterminator='\n')
+        writer.writerow(["V","C"])
+        
+for nr in range(np.size(VR)):
+    with open(filename_csv, 'a') as csvfile:
+        writer = csv.writer(csvfile, delimiter=';',  lineterminator='\n')
+        writer.writerow([VR[nr],C[nr]])
+
+""" ******* For plotting the data ******** """
+
+
+plt.plot(VR,C)
+plt.xlabel('V', fontsize=14)
+plt.ylabel('C', fontsize=14)
+plt.tick_params(labelsize = 14)
+#plt.show()
+plt.savefig(filename_pdf)
+
+""" ********** saving to elabFTW  ******* """
+
+exp_title = "RedLED CV"
+elab_manager = eLab.Helper_elabftw()
+experiment_ID = elab_manager.set_experiment(exp_title)
+
+# prepare to upload this script
+filename_scr = __file__
+
+# consider all data files that were generated
+elab_manager.upload_file(experiment_ID, filename_csv)
+elab_manager.upload_file(experiment_ID, filename_pdf)
+elab_manager.upload_file(experiment_ID, filename_scr)
+
+
+
+
+    </textarea>
+    </figure>
+    <p>We ran the C&ndash;V script for both LEDs at the three frequencies below. The code shown
+      uses the highest frequency.</p>
+    <table class="data-table">
+      <caption>C&ndash;V settings for both LEDs</caption>
+      <thead>
+        <tr><th>Frequency (Hz)</th><th>Transimpedance gain (V/A)</th><th>Timebase (ms/div)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>833.3</td><td>\(10^8\)</td><td>2</td></tr>
+        <tr><td>1666.7</td><td>\(10^8\)</td><td>2</td></tr>
+        <tr><td>3333.3</td><td>\(10^8\)</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <p>The measured LED impedance phase in <a href="#fig:impedance">Figure 1</a>
+      deviates from the \(-90^\circ\) phase
+      of an ideal capacitor. We therefore model the LED as a capacitance
+      \(C_s\) in series with a parasitic resistance \(R_s\).</p>
+    <p>We reversed the amplitude correction applied in the acquisition scripts above
+      and used the fitted phase to calculate the series capacitance from the imaginary
+      part of the impedance.</p>
+    \[
+      C_s = -\frac{1}{2\pi f\,|Z|\,\sin\phi_{\mathrm{fit}}}.
+    \]
+    <p>The phase fit was extrapolated at the two higher frequencies.</p>
+
+      
+    <figure class="report-plot" id="fig:stacked">
+  <a href="../led_capacitance_red.svg"><img src="../led_capacitance_red.svg" alt="Figure 2. Red LED capacitance versus DC bias." loading="lazy" /></a>
+  <figcaption>Figure 2. Red LED capacitance versus DC bias.</figcaption>
+</figure>
+<figure class="report-plot" id="fig:capacitance-yellow">
+  <a href="../led_capacitance_yellow.svg"><img src="../led_capacitance_yellow.svg" alt="Figure 3. Yellow LED capacitance versus DC bias." loading="lazy" /></a>
+  <figcaption>Figure 3. Yellow LED capacitance versus DC bias.</figcaption>
+</figure>
+    <p>We obtained one apparent doping concentration per frequency from the slope
+      of a linear fit to \(1/C_s^2\) between \(-5\) and \(-2\,\mathrm{V}\).</p>
+    <p id="eq:SchottkyRelation">
+      \[
+        N_B=-\frac{2}{e A^2\varepsilon_0\varepsilon_r}
+        \left[\frac{\partial(1/C_s^2)}{\partial V}\right]^{-1}.
+      \]
+    </p>
+<figure class="report-plot" id="fig:inverse-square-red">
+  <a href="../led_cv_red.svg"><img src="../led_cv_red.svg" alt="Figure 4. Red LED inverse squared capacitance and linear fits from -5 to -2 V." loading="lazy" /></a>
+  <figcaption>Figure 4. Red LED inverse squared capacitance and linear fits from -5 to -2 V.</figcaption>
+</figure>
+<figure class="report-plot" id="fig:inverse-square-yellow">
+  <a href="../led_cv_yellow.svg"><img src="../led_cv_yellow.svg" alt="Figure 5. Yellow LED inverse squared capacitance and linear fits from -5 to -2 V." loading="lazy" /></a>
+  <figcaption>Figure 5. Yellow LED inverse squared capacitance and linear fits from -5 to -2 V.</figcaption>
+</figure>
+ <style>
+        table.data-table {
+          border-collapse: collapse;
+          border: 1px solid black;
+          margin: 20px auto;
+        }
+
+        table.wide {
+          width: 70%;
+        }
+        table.medium {
+          width: 50%;
+        }
+        table.narrow {
+          width: 40%;
+        }
+
+        thead th {
+          background-color: #91a3b0;
+          padding: 6px;
+          text-align: center;
+
+          border: 2px solid black;
+          /* border-bottom: 2px solid black; 
+          border-right: 2px solid black;  
+          border-left: 2px solid black; 
+          border-top: 2px solid black;  */
+        }
+
+        tbody td {
+          padding: 6px;
+          text-align: center;
+          border: 1px solid black;
+        }
+      </style>
+    <p>For both LEDs, we assumed a square junction with a side length of
+      (370,mumathrm{m}), giving (A=(370,mumathrm{m})^2=1.369	imes10^{-7},mathrm{m}^2).
+      The reference dimension is the example die width reported by the
+      <a href="https://lampz.tugraz.at/~hadley/semi/ch9/measurements/LED/led.php">TU Graz Semiconductor Laboratory</a>.
+      We used (arepsilon_r=11.1).</p>
+<table class="data-table">
+  <caption>Red LED</caption>
+  <thead><tr><th>\(f\) (Hz)</th><th>Apparent \(N_B\) (cm<sup>-3</sup>)</th></tr></thead>
+  <tbody>
+    <tr><td>833.3</td><td>\(8.50 \times 10^{15}\)</td></tr>
+    <tr><td>1666.7</td><td>\(8.81 \times 10^{15}\)</td></tr>
+    <tr><td>3333.3</td><td>\(9.13 \times 10^{15}\)</td></tr>
+  </tbody>
+</table>
+<table class="data-table">
+  <caption>Yellow LED</caption>
+  <thead><tr><th>\(f\) (Hz)</th><th>Apparent \(N_B\) (cm<sup>-3</sup>)</th></tr></thead>
+  <tbody>
+    <tr><td>833.3</td><td>\(3.37 \times 10^{15}\)</td></tr>
+    <tr><td>1666.7</td><td>\(3.30 \times 10^{15}\)</td></tr>
+    <tr><td>3333.3</td><td>\(3.39 \times 10^{15}\)</td></tr>
+  </tbody>
+</table>
+    <section aria-label="Mean apparent doping concentrations">
+      <p style="text-align: center">Mean apparent doping concentrations</p>
+      <div style="text-align: center; margin-top: 2rem">
+        <div
+          style="
+            background: #f0f0f0;
+            padding: 5px 8px;
+            border-left: 3px solid #91a3b0;
+            display: inline-block;
+            font-size: 0.75rem;
+          "
+        >
+          <div>Red LED &nbsp; \(\overline{N_B} = (8.81 \pm 0.31) \times 10^{15}\,\mathrm{cm}^{-3}\)</div>
+          <div>Yellow LED &nbsp; \(\overline{N_B} = (3.36 \pm 0.05) \times 10^{15}\,\mathrm{cm}^{-3}\)</div>
+        </div>
+      </div>
+      <p>The &plusmn; value is the sample standard deviation of the three frequency results.
+        Systematic uncertainty from junction area, permittivity, and calibration is excluded.</p>
+    </section>
+  </body>
+</html>
